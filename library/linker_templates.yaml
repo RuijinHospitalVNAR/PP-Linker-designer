@@ -1,0 +1,72 @@
+# 文献常用 linker 模板：flexible / rigid / mixed
+# 字段: class (flex|rigid|mixed), name, pattern, params (如 n 范围), notes
+
+flexible:
+  - name: GGGGS_repeat
+    pattern: "(GGGGS){n}"
+    params: { n: [1, 2, 3, 4, 5] }
+    notes: "经典 (GGGGS)n flexible linker"
+  - name: GGS_repeat
+    pattern: "(GGS){n}"
+    params: { n: [2, 3, 4, 5, 6] }
+    notes: "GGS 重复"
+  - name: GSG_repeat
+    pattern: "(GSG){n}"
+    params: { n: [2, 3, 4, 5] }
+    notes: "GSG 重复"
+  - name: GGSGGSGGSGGS
+    pattern: "GGSGGSGGSGGS"
+    params: {}
+    notes: "固定 12 aa"
+  - name: GSSGSSGSS
+    pattern: "GSSGSSGSS"
+    params: {}
+    notes: "固定 9 aa"
+  - name: GSA_repeat
+    pattern: "(GSA){n}"
+    params: { n: [2, 3, 4, 5] }
+    notes: "GSAGSA..."
+  - name: S5
+    pattern: "SSSSS"
+    params: {}
+    notes: "短 linker 5S"
+  - name: GTGT_repeat
+    pattern: "(GTGT){n}"
+    params: { n: [1, 2, 3] }
+    notes: "GTGT 可选"
+
+rigid:
+  - name: EAAAK_repeat
+    pattern: "(EAAAK){n}"
+    params: { n: [1, 2, 3, 4] }
+    notes: "经典 (EAAAK)n 刚性"
+  - name: A_EAAAK_A
+    pattern: "A(EAAAK){n}A"
+    params: { n: [1, 2, 3] }
+    notes: "A(EAAAK)nA"
+  - name: AEAAAKEAAAK
+    pattern: "AEAAAKEAAAK"
+    params: {}
+    notes: "固定刚性段"
+  - name: PAPAP_repeat
+    pattern: "(PAPAP){n}"
+    params: { n: [1, 2] }
+    notes: "Pro-rich"
+  - name: PPXP
+    pattern: "PPXP"
+    params: {}
+    notes: "Pro-rich 短段，限制使用"
+
+mixed:
+  - name: flex_rigid_flex_GGGGS_EAAAK
+    pattern: "(GGGGS){nf}(EAAAK){nr}(GGGGS){nf}"
+    params: { nf: [1, 2], nr: [1, 2] }
+    notes: "GGGGS + (EAAAK) + GGGGS"
+  - name: flex_rigid_flex_GSGS_EAAAK
+    pattern: "(GSGS){nf}(EAAAK){nr}(GSGS){nf}"
+    params: { nf: [1, 2], nr: [1, 2] }
+    notes: "GSGS + EAAAK + GSGS"
+  - name: flex_rigid_flex_GGGGS_PAPAP
+    pattern: "(GGGGS){nf}(PAPAP){nr}(GGGGS){nf}"
+    params: { nf: [1], nr: [1] }
+    notes: "GGGGS + PAPAP + GGGGS"

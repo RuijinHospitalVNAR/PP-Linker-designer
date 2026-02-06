@@ -1,0 +1,8 @@
+pyyaml
+pandas
+numpy
+mdtraj
+MDAnalysis
+matplotlib
+seaborn
+jinja2

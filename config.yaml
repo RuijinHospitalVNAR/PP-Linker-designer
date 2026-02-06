@@ -1,0 +1,74 @@
+paths:
+  input_dir: ./input
+  library_dir: ./library
+  constructs_dir: ./constructs
+  af3_dir: ./af3
+  rosetta_dir: ./rosetta
+  md_dir: ./md
+  results_dir: ./results
+  reports_dir: ./reports
+  logs_dir: ./logs
+  af3_executable: /path/to/af3
+  rosetta_bin: /path/to/rosetta/bin
+  md_engine: gromacs  # or amber
+
+linker_library:
+  templates_file: ./library/linker_templates.yaml
+  enable_curated: true
+  enable_stochastic: true
+  enable_custom: true
+  stochastic:
+    lengths: [10, 15, 20]
+    aa_frequencies:
+      G: 0.4
+      S: 0.3
+      A: 0.1
+      T: 0.1
+      P: 0.1
+    max_candidates: 5000
+  constraints:
+    max_hydrophobic_run: 4
+    disallow_cys: true
+    max_cys: 1
+    max_positive_fraction: 0.25
+    forbid_motifs:
+      - N[^P][ST]  # N-linked glycosylation motif
+
+filters:
+  stage1:
+    structured_plddt_min: 80.0
+    ptm_min: 0.45
+    iptm_min: 0.45
+    pae_interface_max: 12.5
+  stage2:
+    hbc_core_rmsd_strict_max: 1.0
+    hbc_core_rmsd_loose_max: 2.0
+    packstat_min: 0.65
+  stage3:
+    irmsd_max: 3.5
+    interface_contacts_min_fraction: 0.65
+    hbc_core_rmsd_md_max: 2.0
+
+weights:
+  mode: weighted  # weighted | hard+DockQ | pareto
+  dockq: 1.0
+  irmsd: -1.0
+  dg_per_area: -0.7
+  packstat: 0.5
+  hbc_core_rmsd: -0.5
+  md_contacts_stability: 0.8
+
+md:
+  engine: gromacs
+  time_ns: 100
+  temperature: 310
+  pressure_bar: 1.0
+  timestep_fs: 2.0
+  save_interval_ps: 10.0
+
+run:
+  max_linkers: 5000
+  af3_gpus: 1
+  rosetta_cpus: 16
+  md_gpus: 1
+  random_seed: 12345

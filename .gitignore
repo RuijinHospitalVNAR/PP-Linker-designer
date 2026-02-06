@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.env
+.venv
+venv/
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# 大文件与本地数据（按需取消注释）
+# *.pdb
+# *.xtc
+# *.trr
+# *.cpt
+# *.tpr
+# *.gro
+# *.edr
+
+# 日志与临时
+*.log
+*.tmp
+.cursor/
