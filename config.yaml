@@ -9,8 +9,10 @@ paths:
   reports_dir: ./reports
   logs_dir: ./logs
   af3_executable: /path/to/af3
+  # 复杂参数（db/模型路径等）用命令模板，支持 {fasta} / {output_dir} 占位符：
+  # af3_command_template: "run_alphafold.sh --db_dir=/data/af3_dbs --fasta_path={fasta} --output_dir={output_dir}"
+  af3_command_template: null
   rosetta_bin: /path/to/rosetta/bin
-  md_engine: gromacs  # or amber
 
 linker_library:
   templates_file: ./library/linker_templates.yaml
@@ -59,7 +61,7 @@ weights:
   md_contacts_stability: 0.8
 
 md:
-  engine: gromacs
+  engine: gromacs  # 目前仅支持 gromacs
   time_ns: 100
   temperature: 310
   pressure_bar: 1.0
@@ -67,8 +69,5 @@ md:
   save_interval_ps: 10.0
 
 run:
-  max_linkers: 5000
-  af3_gpus: 1
-  rosetta_cpus: 16
-  md_gpus: 1
+  max_linkers: 5000  # 建库后全库截断上限（curated+stochastic+custom 合并去重后）
   random_seed: 12345

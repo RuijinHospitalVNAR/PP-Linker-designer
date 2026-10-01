@@ -10,16 +10,74 @@ import numpy as np
 
 
 def load_af3_json(result_dir: Path) -> Optional[Dict[str, Any]]:
-    """加载 AF3 结果目录下的 JSON（通常包含 plddt、pae 等）。"""
+    """加载 AF3 结果目录下的置信度 JSON，返回合并后的 dict。
+
+    兼容两种输出风格：
+    - AF3：``summary_confidences.json``（标量汇总）+ ``scores/*.json``
+      （含 full_pae / full_plddt 大数组）；取 ranking_score 最高的模型，
+      与 ranked_0 对应；标量键冲突时 summary 优先。
+    - AF2 旧风格：``scores.json`` / ``ranking_debug.json`` 或目录内其它含置信度的 JSON。
+    """
+    merged: Dict[str, Any] = {}
+
+    # 1) AF3 汇总标量
+    p = result_dir / "summary_confidences.json"
+    if p.exists():
+        try:
+            with p.open("r", encoding="utf-8") as f:
+                merged.update(json.load(f))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            pass
+
+    # 2) AF3 scores/ 目录：选 ranking_score（退化为 iptm）最高的模型
+    scores_dir = result_dir / "scores"
+    if scores_dir.is_dir():
+        best, best_rank = None, float("-inf")
+        for f in sorted(scores_dir.glob("*.json")):
+            try:
+                with f.open("r", encoding="utf-8") as fh:
+                    d = json.load(fh)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if not isinstance(d, dict):
+                continue
+            rs = d.get("ranking_score", d.get("iptm"))
+            try:
+                rs = float(rs)
+            except (TypeError, ValueError):
+                continue
+            if rs > best_rank:
+                best_rank, best = rs, d
+        if best:
+            merged.update({k: v for k, v in best.items() if k not in merged})
+
+    if merged:
+        return merged
+
+    # 3) AF2 旧风格
     for name in ("scores", "scores_model_1", "model_scores", "ranking_debug"):
         p = result_dir / f"{name}.json"
         if p.exists():
-            with p.open("r", encoding="utf-8") as f:
-                return json.load(f)
+            try:
+                with p.open("r", encoding="utf-8") as f:
+                    return json.load(f)
+            except json.JSONDecodeError:
+                continue
     for f in result_dir.glob("*.json"):
-        with f.open("r", encoding="utf-8") as fp:
-            data = json.load(fp)
-        if isinstance(data, dict) and ("plddt" in data or "pTM" in data or "pae" in data.lower()):
+        try:
+            with f.open("r", encoding="utf-8") as fp:
+                data = json.load(fp)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        # 大小写不敏感地检查键名（不能对 dict 本身调 .lower()）
+        keys_lower = [str(k).lower() for k in data.keys()]
+        if any(
+            marker in k
+            for k in keys_lower
+            for marker in ("plddt", "ptm", "pae", "confidence")
+        ):
             return data
     return None
 
@@ -37,14 +95,6 @@ def load_pae_matrix(result_dir: Path) -> Optional[np.ndarray]:
         if "pae" in key.lower() and isinstance(j[key], (list, np.ndarray)):
             return np.asarray(j[key])
     return None
-
-
-def get_region_mask(length: int, exclude_start: int, exclude_end: int) -> np.ndarray:
-    """生成结构化区域 mask：exclude_start 到 exclude_end 为 linker/尾部，不计入。"""
-    mask = np.ones(length, dtype=bool)
-    if exclude_start < length and exclude_end > 0:
-        mask[exclude_start:exclude_end] = False
-    return mask
 
 
 def structured_region_plddt(
@@ -105,23 +155,18 @@ def parse_af3_metrics(
     if j is None:
         return out
 
-    if "plddt" in j:
-        plddt = j["plddt"]
-        if isinstance(plddt, list):
-            plddt = np.array(plddt)
-        else:
-            plddt = np.asarray(plddt)
-        out["pLDDT_mean"] = float(np.mean(plddt))
-        if linker_end > linker_start and len(plddt) >= linker_end:
-            out["structured_region_pLDDT"] = structured_region_plddt(
-                plddt, linker_start, linker_end, tail_start=None
-            )
-        else:
-            out["structured_region_pLDDT"] = out["pLDDT_mean"]
-    elif "pLDDT" in j:
-        plddt = np.asarray(j["pLDDT"])
-        out["pLDDT_mean"] = float(np.mean(plddt))
-        out["structured_region_pLDDT"] = out["pLDDT_mean"]
+    # AF2: "plddt"；AF3 scores json: "full_plddt"（旧键 "pLDDT" 兼容）
+    for plddt_key in ("plddt", "full_plddt", "pLDDT"):
+        if plddt_key in j:
+            plddt = np.asarray(j[plddt_key])
+            out["pLDDT_mean"] = float(np.mean(plddt))
+            if linker_end > linker_start and len(plddt) >= linker_end:
+                out["structured_region_pLDDT"] = structured_region_plddt(
+                    plddt, linker_start, linker_end, tail_start=None
+                )
+            else:
+                out["structured_region_pLDDT"] = out["pLDDT_mean"]
+            break
 
     for key in ("pTM", "ptm", "p_tm"):
         if key in j:

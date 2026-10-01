@@ -31,3 +31,6 @@ build/
 *.log
 *.tmp
 .cursor/
+
+# 本地交接笔记，勿提交
+handoff.md

@@ -1,4 +1,8 @@
-"""基于 linker 库与输入序列，拼接 cleaved（HCMI–IL1R1）与 dimer（HCMI dimer）构建。"""
+"""基于 linker 库与输入序列，拼接 cleaved（HBc–IL1Ra 融合链 × IL1R1）与 dimer（融合链 ×2）构建。
+
+术语约定：HBc 指载体蛋白（Hepatitis B core antigen 衍生支架）；
+HCMI 仅作为本 pipeline/融合体系的代号出现在报告标题中。
+"""
 
 from __future__ import annotations
 
@@ -32,21 +36,21 @@ def get_config_subset_for_id(raw_config: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def build_cleaved_sequence(
-    partial_hcm: str,
+    partial_hbc: str,
     linker: str,
     il1ra: str,
 ) -> str:
-    """Cleaved 构建：partial_HCM + linker + IL1Ra（单链），与 IL1R1 形成复合物。"""
-    return partial_hcm + linker + il1ra
+    """Cleaved 构建：partial_HBc + linker + IL1Ra（单链），与 IL1R1 形成复合物。"""
+    return partial_hbc + linker + il1ra
 
 
 def build_dimer_sequences(
-    partial_hcm: str,
+    partial_hbc: str,
     linker: str,
     il1ra: str,
 ) -> List[str]:
-    """Dimer 构建：两条相同的链，每链为 partial_HCM + linker + IL1Ra。"""
-    chain = partial_hcm + linker + il1ra
+    """Dimer 构建：两条相同的链，每链为 partial_HBc + linker + IL1Ra。"""
+    chain = partial_hbc + linker + il1ra
     return [chain, chain]
 
 
@@ -59,28 +63,28 @@ class ConstructBuilder:
         constructs_dir: Path,
         config_subset: Dict[str, Any],
         *,
-        partial_hcm_fasta: str = "HBc.fasta",
+        partial_hbc_fasta: str = "HBc.fasta",
         il1ra_fasta: str = "IL1Ra.fasta",
         il1r1_fasta: str = "IL1R1.fasta",
     ) -> None:
         self.input_dir = Path(input_dir)
         self.constructs_dir = Path(constructs_dir)
         self.config_subset = config_subset
-        self.partial_hcm_fasta = partial_hcm_fasta
+        self.partial_hbc_fasta = partial_hbc_fasta
         self.il1ra_fasta = il1ra_fasta
         self.il1r1_fasta = il1r1_fasta
 
-        self._partial_hcm: Optional[str] = None
+        self._partial_hbc: Optional[str] = None
         self._il1ra: Optional[str] = None
         self._il1r1: Optional[str] = None
 
     def load_sequences(self) -> None:
-        self._partial_hcm = read_fasta_single(self.input_dir / self.partial_hcm_fasta)
+        self._partial_hbc = read_fasta_single(self.input_dir / self.partial_hbc_fasta)
         self._il1ra = read_fasta_single(self.input_dir / self.il1ra_fasta)
         self._il1r1 = read_fasta_single(self.input_dir / self.il1r1_fasta)
-        if not self._partial_hcm or not self._il1ra:
+        if not self._partial_hbc or not self._il1ra:
             raise FileNotFoundError(
-                f"需要在 {self.input_dir} 下提供 {self.partial_hcm_fasta} 与 {self.il1ra_fasta}"
+                f"需要在 {self.input_dir} 下提供 {self.partial_hbc_fasta} 与 {self.il1ra_fasta}"
             )
 
     def candidate_id_for_linker(self, linker_sequence: str) -> str:
@@ -92,7 +96,7 @@ class ConstructBuilder:
         chain_a: str,
         chain_b: str,
         *,
-        chain_a_name: str = "HCMI",
+        chain_a_name: str = "HBc_IL1Ra",
         chain_b_name: str = "IL1R1",
     ) -> Path:
         """写入 cleaved 复合物两条链的 FASTA（AF3 多链输入格式：多段用 > 分隔）。"""
@@ -109,7 +113,7 @@ class ConstructBuilder:
         candidate_id: str,
         chains: List[str],
         *,
-        chain_name: str = "HCMI",
+        chain_name: str = "HBc_IL1Ra",
     ) -> Path:
         """写入 dimer 两条链的 FASTA。"""
         out_dir = self.constructs_dir / candidate_id
@@ -122,11 +126,11 @@ class ConstructBuilder:
 
     def build_one(self, linker_sequence: str) -> str:
         """为一条 linker 生成 cleaved 与 dimer FASTA，返回 candidate_id。"""
-        if self._partial_hcm is None or self._il1ra is None or self._il1r1 is None:
+        if self._partial_hbc is None or self._il1ra is None or self._il1r1 is None:
             self.load_sequences()
         cid = self.candidate_id_for_linker(linker_sequence)
         chain_a = build_cleaved_sequence(
-            self._partial_hcm,
+            self._partial_hbc,
             linker_sequence,
             self._il1ra,
         )
@@ -134,7 +138,7 @@ class ConstructBuilder:
         self.write_cleaved_fasta(cid, chain_a, chain_b)
 
         chains = build_dimer_sequences(
-            self._partial_hcm,
+            self._partial_hbc,
             linker_sequence,
             self._il1ra,
         )

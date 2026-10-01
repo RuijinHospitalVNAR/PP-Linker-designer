@@ -16,6 +16,7 @@ from src.hcmi_linker_pipeline.config import load_config
 from src.hcmi_linker_pipeline.construct_builder import (
     ConstructBuilder,
     get_config_subset_for_id,
+    read_fasta_single,
 )
 from src.hcmi_linker_pipeline.library_generator import build_library, write_library_csv
 from src.hcmi_linker_pipeline.af3_runner import (
@@ -94,6 +95,11 @@ def main() -> None:
             run_af3_for_candidate(cid, constructs_dir, af3_dir, raw, task="dimer")
 
     # 4) 解析 AF3 指标 -> af3_metrics.csv
+    # 读取真实链长：chain A = HBc + linker + IL1Ra，chain B = IL1R1
+    hbc_len = len(read_fasta_single(input_dir / "HBc.fasta"))
+    il1ra_len = len(read_fasta_single(input_dir / "IL1Ra.fasta"))
+    il1r1_len = len(read_fasta_single(input_dir / "IL1R1.fasta"))
+
     rows = []
     for rec in built:
         cid = rec.get("candidate_id")
@@ -104,9 +110,12 @@ def main() -> None:
         linker_len = int(rec.get("length", 0))
         try:
             metrics = collect_af3_metrics_for_candidate(
-                cid, af3_dir, linker_len,
-                chain_a_total_length=0,  # 占位，实际应由构造长度计算
-                chain_b_length=0,
+                cid,
+                af3_dir,
+                hbc_length=hbc_len,
+                linker_length=linker_len,
+                chain_a_total_length=hbc_len + linker_len + il1ra_len,
+                chain_b_length=il1r1_len,
             )
         except Exception:
             metrics = {}

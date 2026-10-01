@@ -52,10 +52,10 @@ rigid:
     pattern: "(PAPAP){n}"
     params: { n: [1, 2] }
     notes: "Pro-rich"
-  - name: PPXP
-    pattern: "PPXP"
+  - name: PPAP
+    pattern: "PPAP"
     params: {}
-    notes: "Pro-rich 短段，限制使用"
+    notes: "Pro-rich 短段，限制使用（X 等非标准氨基酸不允许入库）"
 
 mixed:
   - name: flex_rigid_flex_GGGGS_EAAAK

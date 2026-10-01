@@ -20,6 +20,8 @@ def run_dockq(
     若未配置脚本，返回占位 nan。
     """
     out = {"DockQ": float("nan"), "iRMSD": float("nan"), "FNAT": float("nan"), "IL1Ra_backbone_RMSD": float("nan")}
+    if model_pdb is None or not Path(model_pdb).exists():
+        return out
     if not dockq_script or not Path(dockq_script).exists():
         return out
     try:
@@ -77,26 +79,45 @@ def backbone_rmsd(
 def compute_hbc_core_rmsd(
     model_pdb: Path,
     reference_pdb: Path,
-    chain_id: str = "A",
     residue_range: Optional[Tuple[int, int]] = None,
+    *,
+    model_chain: int = 0,
+    ref_chain: int = 0,
 ) -> float:
     """
-    计算 model 中 HBc core 区 backbone 相对 reference 的 RMSD。
-    若无 PDB 解析库则返回 nan；可后续用 MDTraj 等实现。
+    计算 model 中 HBc core 区相对 reference 的 CA 原子 RMSD（Kabsch 对齐）。
+
+    residue_range: (start, end) 为 HBc core 在两条链中的 0-based 残基区间
+    （模型链为 HBc+linker+cargo 融合链，HBc 段占据前 hbc_len 个残基；
+    参考链取其前 hbc_len 个残基）。若为 None，取两条链 CA 数的较小值作为区间。
     """
     try:
         import mdtraj as md
     except ImportError:
         return float("nan")
-    t_ref = md.load(str(reference_pdb))
-    t_mod = md.load(str(model_pdb))
-    sel = "chainid 0 and backbone"  # 简化：第一条链 backbone
+
     try:
-        ref_atoms = t_ref.topology.select(sel)
-        mod_atoms = t_mod.topology.select(sel)
-        if ref_atoms is None or mod_atoms is None or len(ref_atoms) != len(mod_atoms):
+        t_ref = md.load(str(reference_pdb))
+        t_mod = md.load(str(model_pdb))
+    except Exception:
+        return float("nan")
+
+    try:
+        ref_ca = t_ref.topology.select(f"chainid {ref_chain} and name CA")
+        mod_ca = t_mod.topology.select(f"chainid {model_chain} and name CA")
+        if residue_range is None:
+            n = min(len(ref_ca), len(mod_ca))
+            if n == 0:
+                return float("nan")
+            residue_range = (0, n)
+        start, end = int(residue_range[0]), int(residue_range[1])
+        # residue 索引为全局顺序索引；用切片取 [start, end) 内该链的 CA
+        ref_res_ids = [r.index for r in t_ref.topology.chain(ref_chain).residues]
+        mod_res_ids = [r.index for r in t_mod.topology.chain(model_chain).residues]
+        ref_sel = [a for a in ref_ca if a in set(ref_res_ids[start:end])]
+        mod_sel = [a for a in mod_ca if a in set(mod_res_ids[start:end])]
+        if not ref_sel or len(ref_sel) != len(mod_sel):
             return float("nan")
-        r = backbone_rmsd(t_ref.xyz[0][ref_atoms], t_mod.xyz[0][mod_atoms])
-        return r
+        return backbone_rmsd(t_ref.xyz[0][ref_sel], t_mod.xyz[0][mod_sel])
     except Exception:
         return float("nan")

@@ -16,86 +16,23 @@ import yaml
 HYDROPHOBIC = set("AVLIMFYW")
 # 带正电
 POSITIVE = set("KRH")
+# 20 种标准氨基酸（X/B/J/O/U/Z 等非标准字符不允许入库）
+STANDARD_AA = set("ACDEFGHIKLMNPQRSTVWY")
 
 
-def _expand_pattern(pattern: str, params: Dict[str, List[int]]) -> List[str]:
-    """将 pattern 如 (GGGGS){n} 与 params {n: [1,2,3]} 展开为序列列表。"""
-    # 支持单变量: (GGGGS){n} 或 多变量: (GGGGS){nf}(EAAAK){nr}(GGGGS){nf}
-    placeholders = re.findall(r"\{(\w+)\}", pattern)
-    if not placeholders:
-        if "{" in pattern or "}" in pattern:
-            return []
-        return [pattern]
-
-    # 变量名 -> 取值列表
-    param_lists = {}
-    for p in placeholders:
-        if p not in params or not params[p]:
-            return []
-        param_lists[p] = params[p]
-
-    # 去重变量名，保持顺序
-    unique_vars = []
-    seen = set()
-    for p in placeholders:
-        if p not in seen:
-            seen.add(p)
-            unique_vars.append(p)
-
-    keys = unique_vars
-    value_lists = [param_lists[k] for k in keys]
-    out = []
-    for combo in itertools.product(*value_lists):
-        vals = dict(zip(keys, combo))
-        s = pattern
-        for k, v in vals.items():
-            s = s.replace("{" + k + "}", str(v))
-        # 替换 (XXX){n} -> XXX 重复 n 次
-        s = re.sub(r"\(([^)]+)\)\{(\d+)\}", lambda m: m.group(1) * int(m.group(2)), s)
-        # 若仍有 (XXX) 形式且无数字，按 1 次
-        s = re.sub(r"\(([^)]+)\)(?=\{|$)", r"\1", s)
-        out.append(s)
-    return out
-
-
-def _pattern_to_repeat_units(pattern: str, params: Dict[str, List[int]]) -> List[str]:
-    """把模板里的 (UNIT){n} 展开成实际序列。n 从 params 取。"""
-    # 匹配 (XXX){var_name} 提取 unit 和 var
-    parts = []
-    rest = pattern
-    while True:
-        m = re.search(r"\(([^)]+)\)\{(\w+)\}", rest)
-        if not m:
-            if rest and not rest.isspace():
-                parts.append((rest, [1]))  # 固定部分
-            break
-        unit, var = m.group(1), m.group(2)
-        if var not in params:
-            return []
-        reps = params[var]
-        parts.append((unit, reps))
-        rest = rest[m.end() :]
-    # 生成所有组合
-    if not parts:
-        return [pattern] if "{" not in pattern else []
-
-    def gen(acc: str, i: int) -> List[str]:
-        if i >= len(parts):
-            return [acc]
-        unit, reps = parts[i]
-        result = []
-        for r in reps:
-            result.extend(gen(acc + unit * r, i + 1))
-        return result
-
-    return gen("", 0)
+def is_standard_sequence(seq: str) -> bool:
+    """仅允许 20 种标准氨基酸的单字母序列。"""
+    return bool(seq) and set(seq) <= STANDARD_AA
 
 
 def expand_template(pattern: str, params: Dict[str, Any]) -> List[str]:
-    """展开一条模板：pattern 中 (XXX){n} 表示 XXX 重复 n 次，n 来自 params。"""
+    """展开一条模板：pattern 中 (XXX){n} 表示 XXX 重复 n 次，n 来自 params。
+
+    无占位符的固定 pattern 也需通过标准氨基酸校验。
+    """
     placeholders = re.findall(r"\{(\w+)\}", pattern)
     if not placeholders:
-        return [pattern] if re.match(r"^[A-Z]+$", pattern) else []
+        return [pattern] if is_standard_sequence(pattern) else []
 
     param_lists = {}
     for p in placeholders:
@@ -116,7 +53,7 @@ def expand_template(pattern: str, params: Dict[str, Any]) -> List[str]:
                 lambda m, num=n: m.group(1) * int(num),
                 s,
             )
-        if "{" in s or not re.match(r"^[A-Z]+$", s):
+        if "{" in s or not is_standard_sequence(s):
             continue
         sequences.append(s)
     return list(dict.fromkeys(sequences))
@@ -150,7 +87,7 @@ class CuratedGenerator:
                     continue
                 seqs = expand_template(pattern, params)
                 for seq in seqs:
-                    if seq and re.match(r"^[A-Z]+$", seq):
+                    if seq and is_standard_sequence(seq):
                         out.append((seq, cls, name))
         return out
 
@@ -207,7 +144,7 @@ class CustomImporter:
             reader = csv.DictReader(f)
             for row in reader:
                 seq = (row.get("sequence") or "").strip().upper()
-                if not seq or not re.match(r"^[A-Z]+$", seq):
+                if not seq or not is_standard_sequence(seq):
                     continue
                 cls = (row.get("class") or row.get("class_type") or "custom").strip()
                 name = (row.get("template_name") or "custom").strip()
@@ -320,7 +257,13 @@ def build_library(
         all_rows.extend(ci.load())
 
     filterer = FilterAndAnnotator(constraints)
-    return filterer.filter_and_annotate(all_rows)
+    records = filterer.filter_and_annotate(all_rows)
+
+    # run.max_linkers：全库（curated+stochastic+custom 去重过滤后）截断上限
+    max_linkers = int(run_cfg.get("max_linkers", 0) or 0)
+    if max_linkers > 0 and len(records) > max_linkers:
+        records = records[:max_linkers]
+    return records
 
 
 def write_library_csv(records: List[Dict[str, Any]], out_path: str | Path) -> None:

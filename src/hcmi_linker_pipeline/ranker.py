@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -16,15 +15,6 @@ def normalize_minmax(series: pd.Series) -> pd.Series:
     if mx == mn or pd.isna(mn):
         return pd.Series(0.5, index=series.index)
     return (s - mn) / (mx - mn)
-
-
-def normalize_zscore(series: pd.Series) -> pd.Series:
-    """Z-score 归一化（均值 0，标准差 1）。"""
-    s = series.astype(float)
-    m, std = s.mean(), s.std()
-    if std == 0 or pd.isna(std):
-        return pd.Series(0.0, index=series.index)
-    return (s - m) / std
 
 
 def rank_hard_filter_dockq(
@@ -41,30 +31,50 @@ def rank_hard_filter_dockq(
     return out.sort_values("rank_score", ascending=False)
 
 
+# config.weights 中的键 -> 数据帧中候选列名（按优先级取第一个存在的列）
+WEIGHT_COLUMN_ALIASES: Dict[str, List[str]] = {
+    "dockq": ["DockQ"],
+    "irmsd": ["iRMSD", "irmsd_mean"],
+    "dg_per_area": ["dG_per_area"],
+    "packstat": ["packstat"],
+    "hbc_core_rmsd": ["hbc_core_rmsd", "hbc_core_rmsd_mean"],
+    "md_contacts_stability": ["interface_contacts_fraction_retained", "interface_contacts_mean"],
+}
+
+# 负向指标（越小越好），按数据列名判断；其余参与排序的列默认按正向处理
+BACKWARD_COLUMNS = {"iRMSD", "irmsd_mean", "dG_per_area", "hbc_core_rmsd", "hbc_core_rmsd_mean"}
+
+
 def rank_weighted(
     df: pd.DataFrame,
     weights: Dict[str, float],
 ) -> pd.DataFrame:
     """
     Weighted score = sum_i w_i * normalized(metric_i)。
-    正向指标（DockQ, packstat, md_contacts）：归一化后直接乘权重；
-    负向指标（iRMSD, dG_per_area, hbc_core_rmsd）：归一化后取负再乘权重。
+    方向由权重符号编码：正向指标（DockQ, packstat, md contacts）正权重奖励高值；
+    负向指标（iRMSD, dG_per_area, hbc_core_rmsd）建议用负权重（惩罚高值）。
+    若负向指标配了正权重，则自动做 1-n 反转，使"值越小分越高"，
+    避免"反转 + 负权重"双重取反导致排序颠倒。
+    config 权重键（小写）通过 WEIGHT_COLUMN_ALIASES 映射到数据列名；
+    缺失列跳过该权重；NaN 值以中性分 0.5 计入（不会因缺数据得分最高或最低）。
     """
     out = df.copy()
     score = np.zeros(len(out))
-    forward = {"DockQ", "packstat", "interface_contacts_fraction_retained", "interface_contacts_mean"}
-    backward = {"iRMSD", "irmsd_mean", "dG_per_area", "hbc_core_rmsd", "hbc_core_rmsd_mean"}
 
     for key, w in weights.items():
         if key == "mode" or w == 0:
             continue
-        if key not in out.columns:
+        column = next(
+            (c for c in WEIGHT_COLUMN_ALIASES.get(key, [key]) if c in out.columns),
+            None,
+        )
+        if column is None:
             continue
-        s = out[key].astype(float)
+        s = out[column].astype(float)
         n = normalize_minmax(s)
-        if key in backward:
-            n = 1.0 - n  # 越小越好 -> 取反后越大越好
-        score += w * n.fillna(0).values
+        if column in BACKWARD_COLUMNS and w > 0:
+            n = 1.0 - n  # 负向指标配正权重时才反转，保证"越小越好"
+        score += w * n.fillna(0.5).values
     out["rank_score"] = score
     out["rank_mode"] = "weighted"
     return out.sort_values("rank_score", ascending=False)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict
 
 import pandas as pd
 
@@ -84,24 +84,6 @@ def plot_dockq_vs_packstat(
     plt.tight_layout()
     plt.savefig(out_path, dpi=150)
     plt.close()
-
-
-def plot_md_contacts_top5(
-    md_metrics_all_path: Path,
-    top5_candidate_ids: List[str],
-    out_path: Path,
-) -> None:
-    """Top 5 候选的 MD interface contacts vs time（若有时序数据）。"""
-    try:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-    except ImportError:
-        return
-    # 若无时序 CSV，仅写占位
-    (out_path.parent / (out_path.stem + "_placeholder.txt")).write_text(
-        "MD contacts vs time requires per-frame contacts CSV per candidate."
-    )
 
 
 def render_final_report(

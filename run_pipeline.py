@@ -58,14 +58,16 @@ def stage1_library_and_af3(cfg, candidate_ids: Iterable[str] | None, logger) -> 
         pd.DataFrame({"candidate_id": list(candidate_ids)}).to_csv(cand_path, index=False)
         extra = ["--candidates", str(cand_path)]
     logger.info("[Stage1] 运行建库、构建、AF3 与置信度筛选")
-    _run_script("run_stage1.py", root, extra)
+    if not _run_script("run_stage1.py", root, extra):
+        raise RuntimeError("[Stage1] run_stage1.py 执行失败（退出码非 0），详见日志")
 
 
 def stage2_rosetta_and_rank(cfg, candidate_ids: Iterable[str] | None, logger) -> None:
     """Stage2：Rosetta 接口分析、DockQ、HBc RMSD、排序与 top_for_md。"""
     root = Path(__file__).resolve().parent
     logger.info("[Stage2] 运行 Rosetta / DockQ / 静态打分与排序")
-    _run_script("run_stage2.py", root)
+    if not _run_script("run_stage2.py", root):
+        raise RuntimeError("[Stage2] run_stage2.py 执行失败（退出码非 0），详见日志")
     # 写入 results_master（与 stage2_ranked 一致，供 Reporter 使用）
     import pandas as pd
     results_dir = root / cfg.raw.get("paths", {}).get("results_dir", "results")
@@ -79,7 +81,8 @@ def stage3_md_and_final_rank(cfg, candidate_ids: Iterable[str] | None, logger) -
     """Stage3：MD 准备与运行、动态指标提取、Stage3 筛选、final_top_linkers。"""
     root = Path(__file__).resolve().parent
     logger.info("[Stage3] 运行 MD 与动态筛选")
-    _run_script("run_stage3.py", root)
+    if not _run_script("run_stage3.py", root):
+        raise RuntimeError("[Stage3] run_stage3.py 执行失败（退出码非 0），详见日志")
 
 
 def run_report(cfg, logger) -> None:
@@ -108,18 +111,22 @@ def main() -> None:
 
     candidate_ids = load_candidate_ids(args.candidates)
 
-    for stage in range(args.from_stage, args.to_stage + 1):
-        if stage == 1:
-            stage1_library_and_af3(cfg, candidate_ids, logger)
-        elif stage == 2:
-            stage2_rosetta_and_rank(cfg, candidate_ids, logger)
-        elif stage == 3:
-            stage3_md_and_final_rank(cfg, candidate_ids, logger)
-        else:
-            raise ValueError(f"未知 stage: {stage}")
+    try:
+        for stage in range(args.from_stage, args.to_stage + 1):
+            if stage == 1:
+                stage1_library_and_af3(cfg, candidate_ids, logger)
+            elif stage == 2:
+                stage2_rosetta_and_rank(cfg, candidate_ids, logger)
+            elif stage == 3:
+                stage3_md_and_final_rank(cfg, candidate_ids, logger)
+            else:
+                raise ValueError(f"未知 stage: {stage}")
 
-    if args.report:
-        run_report(cfg, logger)
+        if args.report:
+            run_report(cfg, logger)
+    except (RuntimeError, ValueError) as e:
+        logger.error("流水线中止：%s", e)
+        sys.exit(1)
 
     logger.info("流水线执行完成。")
 

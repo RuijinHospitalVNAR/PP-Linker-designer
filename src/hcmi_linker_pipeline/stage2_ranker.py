@@ -1,9 +1,8 @@
-"""Stage 2：合并 Rosetta/DockQ/HBc RMSD，应用 HBc 约束，排序并输出 top_for_md。"""
+"""Stage 2：合并 Rosetta/DockQ/HBc RMSD，应用 HBc/packstat 约束注解（排序与 top_for_md 由 run_stage2 脚本完成）。"""
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 
 import pandas as pd
 
@@ -13,11 +12,17 @@ def apply_stage2_annotations(
     filters: Dict[str, Any],
 ) -> pd.DataFrame:
     """
-    为每条候选标注 HBc 通过等级：strict_pass (RMSD<1), loose_pass (1<=RMSD<2), fail。
+    为每条候选标注 HBc 通过等级与 packstat 通过等级，并汇总 stage2_fail_reason。
+
+    - HBc 等级：strict_pass (RMSD<strict), loose_pass (strict<=RMSD<loose), fail (RMSD>=loose), unknown (NaN)。
+    - packstat 等级：pass (>=packstat_min), fail (<packstat_min), unknown (NaN)。
+    - stage2_fail_reason：测得不合格（HBc fail 或 packstat fail）即记录；
+      unknown（对应外部工具/模板未配置）不淘汰，仅标注。
     """
     s2 = filters.get("stage2", {})
     rmsd_strict = float(s2.get("hbc_core_rmsd_strict_max", 1.0))
     rmsd_loose = float(s2.get("hbc_core_rmsd_loose_max", 2.0))
+    packstat_min = s2.get("packstat_min")
 
     def level(rmsd):
         if pd.isna(rmsd):
@@ -29,33 +34,30 @@ def apply_stage2_annotations(
             return "loose_pass"
         return "fail"
 
+    def packstat_level(v):
+        if pd.isna(v):
+            return "unknown"
+        if packstat_min is None:
+            return "not_configured"
+        return "pass" if float(v) >= float(packstat_min) else "fail"
+
     if "hbc_core_rmsd" not in df.columns:
         df["hbc_core_rmsd"] = float("nan")
+    if "packstat" not in df.columns:
+        df["packstat"] = float("nan")
     df["hbc_pass_level"] = df["hbc_core_rmsd"].map(level)
+    df["packstat_pass_level"] = df["packstat"].map(packstat_level)
+
+    def fail_reason(row):
+        reasons = []
+        if row["hbc_pass_level"] == "fail":
+            reasons.append(f"hbc_core_rmsd={row['hbc_core_rmsd']:.2f}>={rmsd_loose}")
+        if row["packstat_pass_level"] == "fail":
+            reasons.append(f"packstat={row['packstat']:.2f}<{packstat_min}")
+        return "; ".join(reasons)
+
+    df["stage2_fail_reason"] = df.apply(fail_reason, axis=1)
     return df
-
-
-def select_top_for_md(
-    stage2_ranked: pd.DataFrame,
-    top_n: int = 100,
-    prefer_strict: bool = True,
-) -> pd.DataFrame:
-    """从 stage2_ranked 中选 Top N，优先 strict_pass。"""
-    if "hbc_pass_level" not in stage2_ranked.columns:
-        stage2_ranked = apply_stage2_annotations(stage2_ranked, {"stage2": {}})
-    df = stage2_ranked.copy()
-    if "rank_score" in df.columns:
-        df = df.sort_values("rank_score", ascending=False)
-    elif "DockQ" in df.columns:
-        df = df.sort_values("DockQ", ascending=False)
-    if prefer_strict:
-        strict = df[df["hbc_pass_level"] == "strict_pass"]
-        loose = df[df["hbc_pass_level"] == "loose_pass"]
-        rest = df[~df["hbc_pass_level"].isin(("strict_pass", "loose_pass"))]
-        ordered = pd.concat([strict, loose, rest], ignore_index=True)
-    else:
-        ordered = df
-    return ordered.head(top_n)
 
 
 def merge_stage2_results(
@@ -75,24 +77,3 @@ def merge_stage2_results(
         extra = [c for c in sub.columns if c != "candidate_id"]
         base = base.merge(sub[["candidate_id"] + extra], on="candidate_id", how="left")
     return base
-
-
-def write_stage2_outputs(
-    merged_df: pd.DataFrame,
-    config: Dict[str, Any],
-    results_dir: Path,
-    top_n: int = 100,
-) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """写入 stage2_ranked.csv 与 top_for_md.csv。"""
-    results_dir = Path(results_dir)
-    results_dir.mkdir(parents=True, exist_ok=True)
-
-    ranked = apply_stage2_annotations(merged_df, config.get("filters", {}))
-    ranked_path = results_dir / "stage2_ranked.csv"
-    ranked.to_csv(ranked_path, index=False)
-
-    top_df = select_top_for_md(ranked, top_n=top_n)
-    top_path = results_dir / "top_for_md.csv"
-    top_df.to_csv(top_path, index=False)
-
-    return ranked, top_df

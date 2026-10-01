@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Dict, Any, List
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -12,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pandas as pd
 
 from src.hcmi_linker_pipeline.config import load_config
+from src.hcmi_linker_pipeline.construct_builder import read_fasta_single
+from src.hcmi_linker_pipeline.af3_runner import find_af3_structure
 from src.hcmi_linker_pipeline.md_engine import (
     prepare_md_input,
     run_md,
@@ -36,6 +37,13 @@ def main() -> None:
     results_dir = root / paths.get("results_dir", "results")
     af3_dir = root / paths.get("af3_dir", "af3")
     md_dir = root / paths.get("md_dir", "md")
+    input_dir = root / paths.get("input_dir", "input")
+
+    # 链长与残基区间：chain A = HBc + linker + IL1Ra（全局残基 0..chainA_total），
+    # chain B = IL1R1（全局残基 chainA_total..chainA_total+il1r1_len）
+    hbc_len = len(read_fasta_single(input_dir / "HBc.fasta"))
+    il1ra_len = len(read_fasta_single(input_dir / "IL1Ra.fasta"))
+    il1r1_len = len(read_fasta_single(input_dir / "IL1R1.fasta"))
 
     top_path = Path(args.top_for_md or str(results_dir / "top_for_md.csv"))
     if not top_path.exists():
@@ -49,19 +57,25 @@ def main() -> None:
         cid = row.get("candidate_id")
         if not cid:
             continue
-        complex_pdb = af3_dir / cid / "cleaved" / "ranked_0.pdb"
-        if not complex_pdb.exists():
-            for p in (af3_dir / cid / "cleaved").glob("*.pdb"):
-                complex_pdb = p
-                break
+        # AF2/AF3 输出兼容查找（ranked_0.pdb 或 ranked_0.cif 自动转 PDB）
+        complex_pdb = find_af3_structure(af3_dir / cid / "cleaved")
         out_md = md_dir / cid
-        if not args.skip_run:
+        linker_len = int(row.get("length", 0) or 0)
+        chain_a_total = hbc_len + linker_len + il1ra_len
+        if not args.skip_run and complex_pdb is not None:
             prepare_md_input(complex_pdb, out_md, raw)
             run_md(out_md / "topol.tpr", out_md, raw)
             traj_path = out_md / "md.xtc"
             top_path_pdb = out_md / "conf.gro"
             if traj_path.exists() and top_path_pdb.exists():
-                metrics = extract_md_metrics(traj_path, top_path_pdb)
+                metrics = extract_md_metrics(
+                    traj_path,
+                    top_path_pdb,
+                    interface_residue_range_a=(hbc_len + linker_len, chain_a_total),
+                    interface_residue_range_b=(chain_a_total, chain_a_total + il1r1_len),
+                    hbc_core_residue_range=(0, hbc_len),
+                    il1ra_residue_range=(hbc_len + linker_len, chain_a_total),
+                )
             else:
                 metrics = _placeholder_md_metrics()
         else:
